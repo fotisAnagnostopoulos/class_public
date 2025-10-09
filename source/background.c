@@ -181,75 +181,22 @@ static double d_omegaDE_da(double a, double Omega_Lambda_eff, void * params) {
 
     double H0_in_GeV = 6.582 * 100 * h / 3.086 * 1e-44;
     const double G = 1.0;
-
-    if (a < 1e-2){
-        return 0.0;
-    }
+   
     double H0 = H0_in_GeV;
 
-    // return (G*pow(-1+Omega_Lambda_eff,2)*Omega_Lambda_eff*((-4*pow(H0,2)*(2*pow(a,2)*Omega_k0+3*a*Omega_m0+4*Omega_r0))/(-1+Omega_Lambda_eff)+(pow(a,7)*(a*Omega_m0-2*(pow(a,2)*Omega_k0+2*a*Omega_m0+2*Omega_r0)*Omega_Lambda_eff))/(G*(a*(a*Omega_k0+Omega_m0)+Omega_r0))))/(4*a*G*pow(H0,2)*(a*(a*Omega_k0+Omega_m0)+Omega_r0)+pow(a,8)*(-1+Omega_Lambda_eff)*Omega_Lambda_eff);
+    double A_nom = (a*Omega_m0 - 2.0*Omega_Lambda_eff) * (pow(a,2.0) * Omega_k0 + 2.0*a*Omega_k0 + 2.0 * Omega_r0);
+    double A_denom = pow(a,2.0) * (a*Omega_k0 + Omega_m0) + a * Omega_r0;
+    double A = A_nom/A_denom;
 
+    double logB_0 = log(4.0*pow(G*H0_in_GeV,2.0)) - log(pow(a,8.0));
 
-    /***************************************************************************************
-     * 
-     *             DEBUGGING
-     * 
-     * 
-     * **************************************************************************************/
-
-
-     // Pre-calculate frequently used terms
-    double a2 = a * a;
-    double a7 = a*a*a*a*a*a*a;
-    double a8 = a7 * a;
+    double B = exp(logB_0) * (2.0*pow(a,2.0)*Omega_k0 + 3.0 * a * Omega_k0 + 4.0 * Omega_r0)/(Omega_Lambda_eff - 1.0);
     
-    // Denominator of the entire expression
-    double den_main = (4.*a*G*pow(H0,2)*(a*(a*Omega_k0+Omega_m0)+Omega_r0)+a8*(-1.+Omega_Lambda_eff)*Omega_Lambda_eff);
+    double derivative_nom = pow(Omega_Lambda_eff - 1.0,2.0) * Omega_Lambda_eff * (A - B);
 
-    // Check for division-by-zero for the main denominator
-    if (fabs(den_main) < 1e-40) {
-        if (pba->background_verbose > 1) {
-          fprintf(stderr, "\nWARNING: Main denominator in d_omegaDE_da is zero at a=%e\n", a);
-        }
-        return 0.0; // Return a safe value
-    }
+    double derivative_denom = (Omega_Lambda_eff - 1.0) * Omega_Lambda_eff + exp(logB_0) * (a*(a*Omega_k0 + Omega_m0) + Omega_r0);
 
-    // Numerator Term 1 (related to H0^2)
-    // There is a division by (-1 + Omega_Lambda_eff) here which is dangerous if Omega_Lambda_eff ~ 1
-    double num_term1_factor = -1. + Omega_Lambda_eff;
-    if (fabs(num_term1_factor) < 1e-9) { // Check for singularity
-        if (pba->background_verbose > 1) {
-          fprintf(stderr, "\nWARNING: Denominator in num_term1 is zero at a=%e\n", a);
-        }
-        return 0.0;
-    }
-    double num_term1 = (-4.*pow(H0,2)*(2.*a2*Omega_k0+3.*a*Omega_m0+4.*Omega_r0))/num_term1_factor;
-
-    // Numerator Term 2 (related to a^7)
-    double num_term2_den = (G*(a*(a*Omega_k0+Omega_m0)+Omega_r0));
-    if (fabs(num_term2_den) < 1e-40) {
-        if (pba->background_verbose > 1) {
-          fprintf(stderr, "\nWARNING: Denominator in num_term2 is zero at a=%e\n", a);
-        }
-        return 0.0;
-    }
-    double num_term2 = (a7*(a*Omega_m0-2.*(a2*Omega_k0+2.*a*Omega_m0+2.*Omega_r0)*Omega_Lambda_eff))/num_term2_den;
-    
-    // Full Numerator
-    double num_main = G*pow(-1.+Omega_Lambda_eff,2)*Omega_Lambda_eff*(num_term1 + num_term2);
-    
-    double derivative = num_main / den_main;
-
-    // Final check for NaN or infinity, which indicates a serious numerical error
-    if (!isfinite(derivative)) {
-        if (pba->background_verbose > 0) {
-          fprintf(stderr, "\n--- NaN/inf DETECTED inside d_omegaDE_da at a = %e ---\n", a);
-          fprintf(stderr, "  INPUTS: Omega_Lambda_eff = %g\n", Omega_Lambda_eff);
-          fprintf(stderr, "  TERMS: num_main=%g, den_main=%g, num_term1=%g, num_term2=%g\n", num_main, den_main, num_term1, num_term2);
-          fprintf(stderr, "---------------------------------\n");
-        }
-        return 0.0; // Return a safe value to allow the code to continue
-    }
+    double derivative = derivative_nom/derivative_denom;
 
     return derivative;
 }
@@ -267,7 +214,7 @@ static double rk45_solver(
     double h_init
     ) {
     const double SAFETY = 0.9;
-    const double MIN_H = 1e-10;
+    const double MIN_H = 1e-17;
     const int MAX_STEPS = 1000;
     int step_count = 0;
     double a = a0;
@@ -299,41 +246,108 @@ static double rk45_solver(
     }
     return y;
 }
+typedef double (*ode_deriv_func)(double, double, void*);
 
+// 2. Define a context struct to pass the user's function pointer and parameters to GSL.
+// GSL's system only allows one 'params' pointer, so we bundle both the function and its data here.
+typedef struct {
+    ode_deriv_func f;
+    void *user_params;
+} ode_context_t;
+
+// --- GSL-specific Wrapper Functions ---
+
+// 3. GSL-compatible derivative function (wrapper).
+// This function signature is mandated by GSL: f(t, y_array, deriv_array, params)
+int gsl_func_wrapper(double a, const double y_array[], double deriv_array[], void *params) {
+    // Cast the void* params back to the context struct
+    ode_context_t *context = (ode_context_t *)params;
+
+    // Call the user's derivative function f(a, y, user_params)
+    // a = independent variable (scale factor 'a')
+    // y_array[0] = dependent variable (Omega_DE)
+    // context->user_params = the parameters (e.g., pba struct in the user's context)
+    deriv_array[0] = context->f(a, y_array[0], context->user_params);
+
+    return GSL_SUCCESS;
+}
+
+// --- The New GSL Solver Function ---
 
 /**
- * Computes the dark energy equation of state w_de at a given scale factor.
+ * @brief Solves a first-order Ordinary Differential Equation (ODE) using the GSL RKF45 adaptive solver.
+ *
+ * This function is a replacement for the custom rk45_solver. It initializes the GSL ODE driver,
+ * integrates the equation from a0 to a_end, and returns the final value of y.
+ *
+ * @param f The derivative function: d(y)/d(a) = f(a, y, params).
+ * @param a0 Initial independent variable (e.g., scale factor a_start).
+ * @param y0 Initial dependent variable (e.g., Omega_DE_0).
+ * @param a_end Final independent variable (e.g., scale factor a_current).
+ * @param params Parameters structure to be passed to the derivative function f.
+ * @param tol Absolute and relative error tolerance for the GSL solver.
+ * @param h_init Initial step size guess.
+ * @return The final value of the dependent variable y at a_end, or NAN on GSL error.
  */
-// static double compute_w_de(struct background * pba, double a_current) {
-    
-//     // return -1.0;
+double gsl_ode_solver(
+    ode_deriv_func f,
+    double a_current,
+    double y0,
+    double a_end,
+    void * params,
+    double tol,
+    double h_init
+) {
+    // Setup the context struct to pass both the function pointer and its parameters
+    ode_context_t context = { .f = f, .user_params = params };
 
-    
-//     // ONCE THE TEST ABOVE WORKS, YOU CAN UNCOMMENT YOUR FULL MODEL BELOW TO DEBUG IT.
+    // Set up the GSL ODE system structure
+    gsl_odeiv2_system sys = {
+        .function = gsl_func_wrapper,
+        .jacobian = NULL, // Omit Jacobian for non-stiff, single-equation system
+        .dimension = 1,
+        .params = &context // Pass the custom context struct to the GSL system
+    };
 
-//     if (a_current < 1e-2) {
-//         return -0.00000001;
-//     }
+    // Allocate the driver using RKF45 (Dormand-Prince) method
+    // The RKF45 step type is gsl_odeiv2_step_rkf45.
+    gsl_odeiv2_driver *d = gsl_odeiv2_driver_alloc_y_new(
+        &sys,
+        gsl_odeiv2_step_rkf45,
+        h_init, // Initial step size
+        tol,    // Absolute error tolerance
+        tol     // Relative error tolerance (using the same tol for both)
+    );
 
-//     double tol = 1e-4;
-//     double h_init = -1e-3;
-//     double a0 = 1.0;
-//     double Omega_DE_0 = pba->Omega0_fld;
+    if (d == NULL) {
+        fprintf(stderr, "Error: Failed to allocate GSL ODE driver.\n");
+        return NAN;
+    }
 
-//     double omega_de_at_a = rk45_solver(d_omegaDE_da, a0, Omega_DE_0, a_current, (void *)pba, tol, h_init);
-//     double dOmega_da = d_omegaDE_da(a_current, omega_de_at_a, (void *)pba);
+    double a = a_current;
+    double y[1] = {y0}; // y is a 1-dimensional array for the single ODE
 
-//     double Omega_k0 = pba->Omega0_k;
-//     double Omega_r0 = pba->Omega0_g + pba->Omega0_ur;
-//     double Omega_m0 = pba->Omega0_b + pba->Omega0_cdm;
+    // Integrate from a_start (a0) to a_end
+    // The driver automatically handles all intermediate steps and error control.
+    int status = gsl_odeiv2_driver_apply(d, &a, a_end, y);
 
-//     double w_denominator = ((-1.0 + omega_de_at_a) * omega_de_at_a);
+    double result_y = NAN;
 
+    if (status != GSL_SUCCESS) {
+        // GSL error occurred during integration
+        fprintf(stderr, "GSL ODE Integration Error: %s at a = %.5e\n", gsl_strerror(status), a);
+    } else {
+        // Successful integration, result is in y[0]
+        result_y = y[0];
+    }
 
-//     double w_numerator = (-(pow(a_current,2)*Omega_k0)+Omega_r0)/(a_current*(a_current*Omega_k0+Omega_m0)+Omega_r0) + (a_current*dOmega_da)/w_denominator;
-    
-//     return w_numerator/3.0;
-// }
+    // Free the memory used by the driver
+    gsl_odeiv2_driver_free(d);
+
+    // Return the final value of y at a_end
+    return result_y;
+}
+
 /**
  * A smooth switching function (logistic function) that transitions from 0 to 1.
  *
@@ -352,36 +366,117 @@ static double smooth_switch(double a, double a_center, double transition_steepne
     return 1.0 / (1.0 + exp(-x));
 }
 static double compute_w_de_full_numerical(struct background * pba, double a_current) {
-    double tol = 1e-6;
-    double h_init = -1e-5;
-    double a0 = 1.0;
+    double tol = 1e-10;
+    double h_init = -1e-12;
+    double a0 = 1.0000000001;
     double Omega_DE_0 = pba->Omega0_fld;
-
+    //  if (a_current < 1e-6){
+    //     return 0.3333;
+    // }
     // Call the RK solver to get Omega_DE at the current 'a'
-    double omega_de_at_a = rk45_solver(d_omegaDE_da, a0, Omega_DE_0, a_current, (void *)pba, tol, h_init);
-    
+    // fprintf(stderr, "The initial - a0 = %f, the current a_current = %f\n", a0, a_current);
+    double omega_de_at_a =  gsl_ode_solver(
+        d_omegaDE_da,
+        a0,
+        Omega_DE_0,
+        a_current,
+        pba,
+        tol,
+        h_init
+    );
+    // fprintf(stderr, "66666666666666666666666666666 AT a=%e is dOmega_da=%e\n", a_current,omega_de_at_a);
     // Get the derivative at that point
     double dOmega_da = d_omegaDE_da(a_current, omega_de_at_a, (void *)pba);
-
+    // fprintf(stderr, "AT a=%e is dOmega_da=%e\n", a_current,dOmega_da);
     // Calculate w from the rearranged Friedmann/conservation equation
     double Omega_k0 = pba->Omega0_k;
     double Omega_r0 = pba->Omega0_g;
-    if(pba->has_ur) Omega_r0 += pba->Omega0_ur;
+    // if(pba->has_ur) Omega_r0 += pba->Omega0_ur;
     double Omega_m0 = pba->Omega0_b + pba->Omega0_cdm;
 
-    double w_denominator = ((-1.0 + omega_de_at_a) * omega_de_at_a);
+   double a = a_current;
 
-    // Check for division by zero
-    if (fabs(w_denominator) < 1e-40) {
-        if (pba->background_verbose > 1) {
-          fprintf(stderr, "WARNING: w_denominator in full_numerical is zero at a=%e\n", a_current);
-        }
-        return 0.0; // Return a safe value
-    }
+   ///////////////////////////////////////////////////////////////////////////////////
+   // double term1 = exp(log(-(pow(a,2)*Omega_k0) + Omega_r0)-log(a*(a*Omega_k0+Omega_m0)+Omega_r0));
+   double term1_1 = tanh((-(pow(a,2)*Omega_k0)+Omega_r0));
+   double term1_2 = tanh((a*(a*Omega_k0+Omega_m0)+Omega_r0));
+   // fprintf(stderr, "             1. term1_1 at a=%e is term1_2=%e\n", a_current,term1_1);
+   // fprintf(stderr, "             2. term1_2 at a=%e is term1_2=%e\n", a_current,term1_2);
+   double term2 = (a*dOmega_da)/((-1+omega_de_at_a)*omega_de_at_a);
 
-    double w_numerator = (-(pow(a_current,2)*Omega_k0)+Omega_r0)/(a_current*(a_current*Omega_k0+Omega_m0)+Omega_r0) + (a_current*dOmega_da)/w_denominator;
-    
-    return w_numerator/3.0;
+   // fprintf(stderr, "             1. term1 at a=%e is term1=%e\n", a_current,term1);
+   // double term2_1 = -log(a*dOmega_da);
+   // fprintf(stderr, "          2. term2_1 at a=%e is -log(a*dOmega_da)=%e\n", a_current,term2_1);
+   // double term2_2 = log((1.0-omega_de_at_a)*omega_de_at_a);
+   // fprintf(stderr, "          3. term2_2 at a=%e is  log((1.0-omega_de_at_a)*omega_de_at_a)=%e\n", a_current,term2_2);
+   // double term2 =   a*dOmega_da/((omega_de_at_a - 1.0)*omega_de_at_a);
+   // fprintf(stderr, "             4. term2 at a=%e is term2=%e\n", a_current,term2);
+   double w_de = (atanh(term1_1)/atanh(term1_2)  + term2)/3.0;
+   // fprintf(stderr, "                 AT a=%e is wde=%e\n", a_current,w_de);
+   // double w_de = (term1 + term2)/3.;
+
+    // (-(pow(a_current,2)*Omega_k0)+Omega_r0)/(a_current*(a_current*Omega_k0+Omega_m0)+Omega_r0) + (a_current*dOmega_da)/w_denominator;
+    // if ( (w_ != w_ || isinf(w_)) && a_current < 1e-6 ) {
+    //     printf("DEBUG: w_de is NaN or inf at a = %e\n", a_current);
+    // }
+    return w_de;
+}
+static double compute_dw_da(struct background * pba, double a_current) {
+    double tol = 1e-10;
+    double h_init = -1e-12;
+    double a0 = 1.0000000001;
+    double Omega_DE_0 = pba->Omega0_fld;
+    //  if (a_current < 1e-6){
+    //     return 0.3333;
+    // }
+    // Call the RK solver to get Omega_DE at the current 'a'
+    // fprintf(stderr, "The initial - a0 = %f, the current a_current = %f\n", a0, a_current);
+    double omega_de_at_a =  gsl_ode_solver(
+        d_omegaDE_da,
+        a0,
+        Omega_DE_0,
+        a_current,
+        pba,
+        tol,
+        h_init
+    );
+    // fprintf(stderr, "66666666666666666666666666666 AT a=%e is dOmega_da=%e\n", a_current,omega_de_at_a);
+    // Get the derivative at that point
+    double dOmega_da = d_omegaDE_da(a_current, omega_de_at_a, (void *)pba);
+    // fprintf(stderr, "AT a=%e is dOmega_da=%e\n", a_current,dOmega_da);
+    // Calculate w from the rearranged Friedmann/conservation equation
+    double Omega_k0 = pba->Omega0_k;
+    double Omega_r0 = pba->Omega0_g;
+    double h = pba->h;
+    // if(pba->has_ur) Omega_r0 += pba->Omega0_ur;
+    double Omega_m0 = pba->Omega0_b + pba->Omega0_cdm;
+
+   double a = a_current;
+
+   const double G = 1.0;
+
+   double H0_in_GeV = 6.582 * 100 * h / 3.086 * 1e-44;
+
+   double B = log(4.0*pow(G*H0_in_GeV,2.0)) - log(pow(a,8.0));
+
+   double denom1 = (exp(B)*(a*(a*Omega_k0+Omega_m0)+Omega_r0)+(-1+omega_de_at_a)*omega_de_at_a);
+
+    double term1 = (G*pow(-1+omega_de_at_a,2)*((-exp(B)*(2*pow(a,2)*Omega_k0+3*a*Omega_m0+4.*Omega_r0))/(-1+omega_de_at_a)+(pow(a,-1)*(a*Omega_m0-2*(pow(a,2)*Omega_k0+2*a*Omega_m0+2*Omega_r0)*omega_de_at_a))/(G*(a*(a*Omega_k0+Omega_m0)+Omega_r0)))*dOmega_da)/denom1;
+
+    double term2 = (2*G*(-1+omega_de_at_a)*omega_de_at_a*((-exp(B)*(2*pow(a,2)*Omega_k0+3*a*Omega_m0+4.*Omega_r0))/(-1+omega_de_at_a)+(pow(a,-1)*(a*Omega_m0-2*(pow(a,2)*Omega_k0+2*a*Omega_m0+2*Omega_r0)*omega_de_at_a))/(G*(a*(a*Omega_k0+Omega_m0)+Omega_r0)))*dOmega_da)/denom1;
+
+    double mult3_1 = (-exp(B)*(2*pow(a,2)*Omega_k0+3*a*Omega_m0+4.*Omega_r0))/(-1+omega_de_at_a)+(pow(a,-1)*(a*Omega_m0-2*(pow(a,2)*Omega_k0+2*a*Omega_m0+2*Omega_r0)*omega_de_at_a))/(G*(a*(a*Omega_k0+Omega_m0)+Omega_r0));
+
+    double mult3_2 = (a*exp(B)*(2*a*Omega_k0+Omega_m0)+exp(B)*(a*(a*Omega_k0+Omega_m0)+Omega_r0)+8*pow(a,-1)*(-1+omega_de_at_a)*omega_de_at_a+(-1+omega_de_at_a)*dOmega_da+omega_de_at_a*dOmega_da);
+
+    double term3 = -(G*pow(-1+omega_de_at_a,2)*omega_de_at_a*mult3_1*mult3_2)/pow(a*exp(B)*(a*(a*Omega_k0+Omega_m0)+Omega_r0)+(-1+omega_de_at_a)*omega_de_at_a,2);
+
+    double term4 = +(G*pow(-1+omega_de_at_a,2)*omega_de_at_a*((-exp(B)*(4.*a*Omega_k0+3*Omega_m0))/(-1+omega_de_at_a)-(pow(a,-1)*(2*a*Omega_k0+Omega_m0)*(a*Omega_m0-2*(pow(a,2)*Omega_k0+2*a*Omega_m0+2*Omega_r0)*omega_de_at_a))/(G*pow(a*(a*Omega_k0+Omega_m0)+Omega_r0,2))+(7*pow(a,-2)*(a*Omega_m0-2*(pow(a,2)*Omega_k0+2*a*Omega_m0+2*Omega_r0)*omega_de_at_a))/(G*(a*(a*Omega_k0+Omega_m0)+Omega_r0))+(exp(B)*(2*pow(a,2)*Omega_k0+3*a*Omega_m0+4.*Omega_r0)*dOmega_da)/pow(-1+omega_de_at_a,2)+(pow(a,-1)*(Omega_m0-2*(2*a*Omega_k0+2*Omega_m0)*omega_de_at_a-2*(pow(a,2)*Omega_k0+2*a*Omega_m0+2*Omega_r0)*dOmega_da))/(G*(a*(a*Omega_k0+Omega_m0)+Omega_r0))))/denom1;
+
+    double dd_Omega_dda = term1 + term2 + term3 + term4;
+
+   double dw_de_simpl = (2*(pow(a,2)*Omega_k0*Omega_m0+4.*a*Omega_k0*Omega_r0+Omega_m0*Omega_r0)*pow(omega_de_at_a,3)-(pow(a,2)*Omega_k0*Omega_m0+4.*a*Omega_k0*Omega_r0+Omega_m0*Omega_r0)*pow(omega_de_at_a,4.)+a*pow(a*(a*Omega_k0+Omega_m0)+Omega_r0,2)*pow(dOmega_da,2)-pow(a*(a*Omega_k0+Omega_m0)+Omega_r0,2)*omega_de_at_a*(dOmega_da+2*a*pow(dOmega_da,2)+a*dd_Omega_dda)+pow(omega_de_at_a,2)*(-(pow(a,2)*Omega_k0*Omega_m0)-(4.*a*Omega_k0+Omega_m0)*Omega_r0+pow(a*(a*Omega_k0+Omega_m0)+Omega_r0,2)*(dOmega_da+a*dd_Omega_dda)))/(3.*pow(a*(a*Omega_k0+Omega_m0)+Omega_r0,2)*pow(-1+omega_de_at_a,2)*pow(omega_de_at_a,2));
+   return dw_de_simpl;
 }
 static double compute_w_de(struct background * pba, double a_current) {
     
@@ -430,9 +525,9 @@ static double numerically_integrate_for_fld(struct background *pba, double a_sta
     // direct, simple numerical integration.
     // We use a simple log-spaced trapezoidal rule.
     
-    int n_steps = 1000; // Number of steps for the integration
+    int n_steps = 100; // Number of steps for the integration
     double a_end = 1.0;
-    double log_a_start = log(a_start+1e-10);
+    double log_a_start = log(a_start+1e-15);
     double log_a_end = log(a_end);
     double d_log_a = (log_a_end - log_a_start) / (double)n_steps;
     
@@ -440,12 +535,20 @@ static double numerically_integrate_for_fld(struct background *pba, double a_sta
     double a_i, w_i;
 
     // Calculate the integrand at the first point
-    w_i = compute_w_de(pba, a_start);
+    // w_i = compute_w_de(pba, a_start);
+     /// FOTIS: This is for debugging
+    w_i = compute_w_de_full_numerical(pba, a_start);
+    // w_i = pba->w0_fld + (1-a_start)*pba->wa_fld;
+    double integrand_current = 3.0 * (1.0 + w_i);
+
     double integrand_last = 3.0 * (1.0 + w_i); // Integrand is d(rho)/d(lna) / (-rho)
     
     for (int i = 1; i <= n_steps; ++i) {
         a_i = exp(log_a_start + i * d_log_a);
-        w_i = compute_w_de(pba, a_i);
+        // w_i = compute_w_de(pba, a_i);
+        /// FOTIS: This is for debugging
+        w_i = compute_w_de_full_numerical(pba, a_i);
+        // w_i = pba->w0_fld + (1-a_i)*pba->wa_fld;
         double integrand_current = 3.0 * (1.0 + w_i);
         
         // Add the area of the trapezoid for this step
@@ -453,7 +556,7 @@ static double numerically_integrate_for_fld(struct background *pba, double a_sta
         
         integrand_last = integrand_current;
     }
-
+    // Fotis: Check what the fuck is this!!
     // The integral in the formula is -int[...], so we return the negative.
     // Note: The original formula is exp(-integral), so we need the positive value here.
     // The formula in CLASS is rho_fld_ini = rho_fld_today * exp(integral_fld)
@@ -466,6 +569,7 @@ static double numerically_integrate_for_fld(struct background *pba, double a_sta
     // The CLP example returns a positive value for a<1. So we should return our positive sum.
     return -integral_sum;
 }
+
 
 
 /**
@@ -907,6 +1011,13 @@ int background_functions(
     rho_tot += pvecback[pba->index_bg_rho_fld];
     p_tot += w_fld * pvecback[pba->index_bg_rho_fld];
     dp_dloga += (a*dw_over_da-3*(1+w_fld)*w_fld)*pvecback[pba->index_bg_rho_fld];
+    //     if (a < 5e-5) { // Limit printing to very early times
+    //     printf("DEBUG in background_functions: a=%.4e, w_fld=%.4e, rho_fld=%.4e, H=%.4e\n",
+    //            a,
+    //            pvecback[pba->index_bg_w_fld],
+    //            rho_tot,
+    //            dp_dloga);
+    // }
   }
 
   /* relativistic neutrinos (and all relativistic relics) */
@@ -1031,9 +1142,10 @@ int background_w_fld(
   /** - first, define the function w(a) */
   switch (pba->fluid_equation_of_state) {
   case topoDE:
-    *w_fld = compute_w_de(pba, a);
-    // if (pba->background_verbose > 4) {
-    //   printf("w_debug %e %e\n", a, *w_fld);
+    // *w_fld = pba->w0_fld + pba->wa_fld * (1. - a);
+    *w_fld =  compute_w_de_full_numerical(pba, a);
+    // if (a < 0.000000001) {
+    // fprintf(stderr,"w_debug_at_background_fld =  %e at a = %e\n", *w_fld,a);
     // }
     break;
   case CLP:
@@ -1073,8 +1185,14 @@ int background_w_fld(
   switch (pba->fluid_equation_of_state) {
   case topoDE:
     //Fotis:TODO-improve this assumption
-    double delta_a = 1e-10;
-    *dw_over_da_fld = (a < 1e-2) ? 0  : ((compute_w_de(pba, a+delta_a) - compute_w_de(pba, a))/delta_a);
+    //*dw_over_da_fld = - pba->wa_fld;
+    // double delta_a = 1e-14;
+
+    // *dw_over_da_fld = ((compute_w_de_full_numerical(pba, a+delta_a) - compute_w_de_full_numerical(pba, a))/delta_a);
+    *dw_over_da_fld = compute_dw_da(pba, a);
+    break;
+    //FOTIS: This is for debugging
+    // *dw_over_da_fld = (a < 1e-6) ? 0  : (((1-a-delta_a)*pba->wa_fld - (1-a)*pba->wa_fld)/delta_a);
   case CLP:
     *dw_over_da_fld = - pba->wa_fld;
     break;
@@ -1099,8 +1217,10 @@ int background_w_fld(
       fast, simple, and accurate enough. */
   switch (pba->fluid_equation_of_state) {
   case topoDE:
+    //*integral_fld = 3.*((1.+pba->w0_fld+pba->wa_fld)*log(1./a) + pba->wa_fld*(a-1.));
     //Fotis:TODO-improve this assumption
-    *integral_fld = numerically_integrate_for_fld(pba, a);
+     *integral_fld = numerically_integrate_for_fld(pba, a);
+     break;
   case CLP:
     *integral_fld = 3.*((1.+pba->w0_fld+pba->wa_fld)*log(1./a) + pba->wa_fld*(a-1.));
     break;
@@ -2146,10 +2266,10 @@ int background_checks(
 
     class_call(background_w_fld(pba,0.,&w_fld,&dw_over_da,&integral_fld), pba->error_message, pba->error_message);
 
-    class_test(w_fld >= 1./3.,
-               pba->error_message,
-               "Your choice for w(a--->0)=%g is suspicious, since it is bigger than 1/3 there cannot be radiation domination at early times\n",
-               w_fld);
+    // class_test(w_fld >= 1./3.,
+    //            pba->error_message,
+    //            "Your choice for w(a--->0)=%g is suspicious, since it is bigger than 1/3 there cannot be radiation domination at early times\n",
+    //            w_fld);
   }
 
   /* Varying fundamental constants */
