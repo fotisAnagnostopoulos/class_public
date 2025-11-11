@@ -277,7 +277,7 @@ int gsl_func_wrapper(double a, const double y_array[], double deriv_array[], voi
 /**
  * @brief Solves a first-order Ordinary Differential Equation (ODE) using the GSL RKF45 adaptive solver.
  *
- * This function is a replacement for the custom rk45_solver. It initializes the GSL ODE driver,
+ * This function initializes the GSL ODE driver,
  * integrates the equation from a0 to a_end, and returns the final value of y.
  *
  * @param f The derivative function: d(y)/d(a) = f(a, y, params).
@@ -348,23 +348,6 @@ double gsl_ode_solver(
     return result_y;
 }
 
-/**
- * A smooth switching function (logistic function) that transitions from 0 to 1.
- *
- * @param a The current scale factor.
- * @param a_center The scale factor at the center of the transition.
- * @param transition_steepness Controls how sharp the transition is. Higher is sharper.
- */
-static double smooth_switch(double a, double a_center, double transition_steepness) {
-    // We use log(a) to make the transition scale-independent.
-    double x = (log(a) - log(a_center)) * transition_steepness;
-
-    // These checks prevent numerical overflow in the exp() function.
-    if (x < -30.0) return 0.0;
-    if (x > 30.0) return 1.0;
-    
-    return 1.0 / (1.0 + exp(-x));
-}
 static double compute_w_de_full_numerical(struct background * pba, double a_current) {
     double tol = 1e-10;
     double h_init = -1e-12;
@@ -421,6 +404,64 @@ static double compute_w_de_full_numerical(struct background * pba, double a_curr
     // }
     return w_de;
 }
+// static double compute_w_de_full_numerical(struct background * pba, double a_current) {
+//     double tol = 1e-10;
+//     double h_init = -1e-12;
+//     double a0 = 1.0000000001;
+//     double Omega_DE_0 = pba->Omega0_fld;
+//     double w_0 = -0.9;
+//     double w_1 = 0.7;
+//     //  if (a_current < 1e-6){
+//     //     return 0.3333;
+//     // }
+//     // Call the RK solver to get Omega_DE at the current 'a'
+//     // fprintf(stderr, "The initial - a0 = %f, the current a_current = %f\n", a0, a_current);
+//    //  double omega_de_at_a =  gsl_ode_solver(
+//    //      d_omegaDE_da,
+//    //      a0,
+//    //      Omega_DE_0,
+//    //      a_current,
+//    //      pba,
+//    //      tol,
+//    //      h_init
+//    //  );
+//    //  // fprintf(stderr, "66666666666666666666666666666 AT a=%e is dOmega_da=%e\n", a_current,omega_de_at_a);
+//    //  // Get the derivative at that point
+//    //  double dOmega_da = d_omegaDE_da(a_current, omega_de_at_a, (void *)pba);
+//    //  // fprintf(stderr, "AT a=%e is dOmega_da=%e\n", a_current,dOmega_da);
+//    //  // Calculate w from the rearranged Friedmann/conservation equation
+//    //  double Omega_k0 = pba->Omega0_k;
+//    //  double Omega_r0 = pba->Omega0_g;
+//    //  // if(pba->has_ur) Omega_r0 += pba->Omega0_ur;
+//    //  double Omega_m0 = pba->Omega0_b + pba->Omega0_cdm;
+
+//    // double a = a_current;
+
+//    // ///////////////////////////////////////////////////////////////////////////////////
+//    // // double term1 = exp(log(-(pow(a,2)*Omega_k0) + Omega_r0)-log(a*(a*Omega_k0+Omega_m0)+Omega_r0));
+//    // double term1_1 = tanh((-(pow(a,2)*Omega_k0)+Omega_r0));
+//    // double term1_2 = tanh((a*(a*Omega_k0+Omega_m0)+Omega_r0));
+//    // // fprintf(stderr, "             1. term1_1 at a=%e is term1_2=%e\n", a_current,term1_1);
+//    // // fprintf(stderr, "             2. term1_2 at a=%e is term1_2=%e\n", a_current,term1_2);
+//    // double term2 = (a*dOmega_da)/((-1+omega_de_at_a)*omega_de_at_a);
+
+//    // // fprintf(stderr, "             1. term1 at a=%e is term1=%e\n", a_current,term1);
+//    // // double term2_1 = -log(a*dOmega_da);
+//    // // fprintf(stderr, "          2. term2_1 at a=%e is -log(a*dOmega_da)=%e\n", a_current,term2_1);
+//    // // double term2_2 = log((1.0-omega_de_at_a)*omega_de_at_a);
+//    // // fprintf(stderr, "          3. term2_2 at a=%e is  log((1.0-omega_de_at_a)*omega_de_at_a)=%e\n", a_current,term2_2);
+//    // // double term2 =   a*dOmega_da/((omega_de_at_a - 1.0)*omega_de_at_a);
+//    // // fprintf(stderr, "             4. term2 at a=%e is term2=%e\n", a_current,term2);
+//    double w_de = w_0 + (1 - a_current)*w_1;
+//    // fprintf(stderr, "                 AT a=%e is wde=%e\n", a_current,w_de);
+//    // double w_de = (term1 + term2)/3.;
+
+//     // (-(pow(a_current,2)*Omega_k0)+Omega_r0)/(a_current*(a_current*Omega_k0+Omega_m0)+Omega_r0) + (a_current*dOmega_da)/w_denominator;
+//     // if ( (w_ != w_ || isinf(w_)) && a_current < 1e-6 ) {
+//     //     printf("DEBUG: w_de is NaN or inf at a = %e\n", a_current);
+//     // }
+//     return w_de;
+// }
 static double compute_dw_da(struct background * pba, double a_current) {
     double tol = 1e-10;
     double h_init = -1e-12;
@@ -454,10 +495,10 @@ static double compute_dw_da(struct background * pba, double a_current) {
    double a = a_current;
 
    const double G = 1.0;
-
+   //Fotis-- Here we can reduce the function calls, i.e. exp(B), pow(a,2), pow(a,-1) etc
    double H0_in_GeV = 6.582 * 100 * h / 3.086 * 1e-44;
 
-   double B = log(4.0*pow(G*H0_in_GeV,2.0)) - log(pow(a,8.0));
+   double B = log(4.0*G*G*H0_in_GeV*H0_in_GeV) - log(a*a*a*a*a*a*a*a);
 
    double denom1 = (exp(B)*(a*(a*Omega_k0+Omega_m0)+Omega_r0)+(-1+omega_de_at_a)*omega_de_at_a);
 
@@ -478,100 +519,217 @@ static double compute_dw_da(struct background * pba, double a_current) {
    double dw_de_simpl = (2*(pow(a,2)*Omega_k0*Omega_m0+4.*a*Omega_k0*Omega_r0+Omega_m0*Omega_r0)*pow(omega_de_at_a,3)-(pow(a,2)*Omega_k0*Omega_m0+4.*a*Omega_k0*Omega_r0+Omega_m0*Omega_r0)*pow(omega_de_at_a,4.)+a*pow(a*(a*Omega_k0+Omega_m0)+Omega_r0,2)*pow(dOmega_da,2)-pow(a*(a*Omega_k0+Omega_m0)+Omega_r0,2)*omega_de_at_a*(dOmega_da+2*a*pow(dOmega_da,2)+a*dd_Omega_dda)+pow(omega_de_at_a,2)*(-(pow(a,2)*Omega_k0*Omega_m0)-(4.*a*Omega_k0+Omega_m0)*Omega_r0+pow(a*(a*Omega_k0+Omega_m0)+Omega_r0,2)*(dOmega_da+a*dd_Omega_dda)))/(3.*pow(a*(a*Omega_k0+Omega_m0)+Omega_r0,2)*pow(-1+omega_de_at_a,2)*pow(omega_de_at_a,2));
    return dw_de_simpl;
 }
-static double compute_w_de(struct background * pba, double a_current) {
-    
-    // --- Tunable Parameters for the Switch ---
-    // The center of the transition period (a=1e-3 corresponds to z=999)
-    const double a_center = 1e-3;
-    // How sharp the transition is. Good values are typically between 5 and 15.
-    const double transition_steepness = 10.0;
-    // -----------------------------------------
 
-    // 1. Calculate the blending factor (from 0 to 1)
-    double f_switch = smooth_switch(a_current, a_center, transition_steepness);
 
-    // 2. Define the high-redshift behavior (w -> 0)
-    // This is what your original hard cutoff did.
-    double w_high_z = -1.0e-8;
-
-    // 3. OPTIMIZATION: If the switch is almost completely "off" (f_switch is tiny),
-    // don't bother running the expensive numerical calculation.
-    if (f_switch < 1.0e-6) {
-        return w_high_z;
-    }
-
-    // 4. Calculate the low-redshift behavior using the full numerical solution.
-    double w_low_z = compute_w_de_full_numerical(pba, a_current);
-
-    // 5. Blend the two behaviors together and return the final w.
-    return (1.0 - f_switch) * w_high_z + f_switch * w_low_z;
-}
 // static double numerically_integrate_for_fld(struct background *pba, double a_start) {
-//     // Safety check for the a=0 edge case
-//     if (a_start < 1e-3) {
-//         return -100000;
+    
+//     // Total number of steps
+//     const int n_steps = 400; 
+    
+//     // Clustering parameter: controls how tightly points are clustered near a=1 (ln a = 0)
+//     // A value of C=2 is moderate; C=5 is aggressive. C=1 is uniform spacing.
+//     const double C = 5.0; 
+
+//     // The integration range is from log(a_start) to log(1) = 0
+//     double log_a_start = log(a_start + 1e-27);
+//     double log_a_end = 0.0; // log(1)
+    
+//     double integral_sum = 0.0;
+//     double w_i;
+//     double log_a_current, log_a_next, d_log_a, x_current, x_next, f_current, f_next,integrand_current;
+//     double a_current, a_next;
+
+//     // The initial point is always a_start
+//     a_current = a_start;
+//     double integrand_last = (1.0 + compute_w_de_full_numerical(pba, a_current));
+    
+//     for (int i = 1; i <= n_steps; ++i) {
+        
+//         // 1. Calculate the position for the current and next step (non-uniform spacing)
+        
+//         // Uniform variable 'x' goes from 0 at a_start to 1 at a_end
+//         x_current = (double)(i-1) / (double)n_steps;
+//         x_next = (double)i / (double)n_steps;
+
+//         // Custom, non-linear function 'f(x)' to cluster steps. 
+//         // This function maps x in [0, 1] to a clustered variable in [0, 1].
+//         // The power law (x^C) ensures small steps near x=1 (which maps to a=1).
+//         f_current = pow(x_current, C);
+//         f_next = pow(x_next, C);
+        
+//         // 2. Map the clustered position back to log(a)
+//         // log(a) is now calculated by linearly interpolating between log_a_start and log_a_end
+//         // based on the clustered variable f(x).
+//         log_a_current = log_a_start + f_current * (log_a_end - log_a_start);
+//         log_a_next = log_a_start + f_next * (log_a_end - log_a_start);
+        
+//         d_log_a = log_a_next - log_a_current;
+        
+//         // 3. Calculate the scale factor 'a'
+//         a_next = exp(log_a_next);
+        
+//         // 4. Calculate the integrand at the next step
+//         integrand_current = (1.0 + compute_w_de_full_numerical(pba, a_next));
+        
+//         // 5. Trapezoidal Summation (Integrand is (1+w) and step is d(ln a))
+//         integral_sum += 0.5 * (integrand_last + integrand_current) * d_log_a;
+        
+//         // 6. Update for the next iteration
+//         integrand_last = integrand_current;
 //     }
-
-//     double a_end = 1.0;
-//     double epsilon = 0.1e-6; // Precision of the integrator
-
-//     double whole = simpson_step(pba, a_start, a_end);
-//     return adaptive_simpson_recursive(pba, a_start, a_end, epsilon, whole, 0);
+    
+//     return -3.0 * integral_sum;
 // }
 
+/**
+ * @brief Numerically integrates -3 * (1 + w_fld) d(ln a) using a clustered trapezoidal rule.
+ * * The integration range is from ln(a_start) to ln(1) = 0.
+ * The clustering (x^C) ensures smaller steps near a=1 (ln a=0).
+ *
+ * @param pba Pointer to the background structure.
+ * @param a_start The starting scale factor (a_min).
+ * @return double The value of the integral -3 * int_{ln(a_start)}^{0} (1+w_fld) d(ln a).
+ */
 static double numerically_integrate_for_fld(struct background *pba, double a_start) {
     
-    // This function is called once at the beginning, so we can afford a
-    // direct, simple numerical integration.
-    // We use a simple log-spaced trapezoidal rule.
+    // Total number of steps (trapezoids)
+    const int n_steps = 400; 
     
-    int n_steps = 100; // Number of steps for the integration
-    double a_end = 1.0;
-    double log_a_start = log(a_start+1e-15);
-    double log_a_end = log(a_end);
-    double d_log_a = (log_a_end - log_a_start) / (double)n_steps;
+    // Clustering parameter C: C=5 is aggressive clustering near a=1.
+    const double C = 5.0; 
+
+    // 1. Initialize Log-Scale Factors and Integral Sum
+    
+    // Ensure a_start is positive and robustly calculate log_a_start
+    if (a_start <= 0.0) {
+        // Handle error or set to a safe small value for robust physics 
+        // Example: 1e-6 is a common safe minimum for scale factor
+        a_start = 1e-6; 
+    }
+    double log_a_start = log(a_start);
+    const double log_a_end = 0.0; // log(1)
     
     double integral_sum = 0.0;
-    double a_i, w_i;
-
-    // Calculate the integrand at the first point
-    // w_i = compute_w_de(pba, a_start);
-     /// FOTIS: This is for debugging
-    w_i = compute_w_de_full_numerical(pba, a_start);
-    // w_i = pba->w0_fld + (1-a_start)*pba->wa_fld;
-    double integrand_current = 3.0 * (1.0 + w_i);
-
-    double integrand_last = 3.0 * (1.0 + w_i); // Integrand is d(rho)/d(lna) / (-rho)
     
+    double log_a_current = log_a_start;
+    double log_a_next;
+    double d_log_a;
+
+    // 2. Pre-calculate the integrand at the very first point (a_start)
+    double integrand_last = (1.0 + compute_w_de_full_numerical(pba, a_start));
+
+    // 3. Loop through n_steps to calculate n_steps trapezoids
     for (int i = 1; i <= n_steps; ++i) {
-        a_i = exp(log_a_start + i * d_log_a);
-        // w_i = compute_w_de(pba, a_i);
-        /// FOTIS: This is for debugging
-        w_i = compute_w_de_full_numerical(pba, a_i);
-        // w_i = pba->w0_fld + (1-a_i)*pba->wa_fld;
-        double integrand_current = 3.0 * (1.0 + w_i);
         
-        // Add the area of the trapezoid for this step
+        // a. Calculate the next clustered position (x goes from 1/N to 1)
+        double x_next = (double)i / (double)n_steps;
+
+        // The custom clustering function f(x) = x^C
+        // Optimization: For C=5, x*x*x*x*x is faster than pow(x, 5.0).
+        // Using pow for generality, but a compiler might optimize if C is const int.
+        double f_next = pow(x_next, C);
+        
+        // b. Map the clustered position to the next log(a) value
+        log_a_next = log_a_start + f_next * (log_a_end - log_a_start);
+        
+        // c. Calculate the step size and the scale factor at the next point
+        d_log_a = log_a_next - log_a_current;
+        double a_next = exp(log_a_next);
+        
+        // d. Calculate the integrand at the next step
+        double integrand_current = (1.0 + compute_w_de_full_numerical(pba, a_next));
+        
+        // e. Trapezoidal Summation
         integral_sum += 0.5 * (integrand_last + integrand_current) * d_log_a;
         
+        // f. Update for the next iteration
         integrand_last = integrand_current;
+        log_a_current = log_a_next; // The 'next' point becomes the 'current' point
     }
-    // Fotis: Check what the fuck is this!!
-    // The integral in the formula is -int[...], so we return the negative.
-    // Note: The original formula is exp(-integral), so we need the positive value here.
-    // The formula in CLASS is rho_fld_ini = rho_fld_today * exp(integral_fld)
-    // where integral_fld = int_{a_ini}^{a_0} da 3(1+w)/a = int_{lna_ini}^{0} dlna 3(1+w).
-    // The integral we calculated is from lna_ini to 0, which is what we need.
-    // So we should return -integral_sum if the integral definition has a minus sign.
-    // Let's check background_initial_conditions: rho_fld_today * exp(integral_fld)
-    // and integral_fld = 3.*((1.+pba->w0_fld...)*log(1./a) ...). So log(1/a) is positive.
-    // Our loop goes from a_start to 1, so d_log_a is positive. The sum is positive.
-    // The CLP example returns a positive value for a<1. So we should return our positive sum.
-    return -integral_sum;
+    
+    // The final result is -3.0 * integral_sum, as required by the integral definition:
+    // I = -3 * int (1+w) d(ln a) from ln(a_start) to 0.
+    return 3.0 * integral_sum;
 }
 
+/**
+ * @brief Calculates the integral I' = int_{log_a_start}^{log_a_end} (1+w_fld) d(ln a) 
+ * using the Trapezoidal Rule with N uniform steps in the ln(a) domain.
+ */
+// static double trapezoidal_uniform(struct background *pba, double log_a_start, double log_a_end, int N) {
+    
+//     double h = (log_a_end - log_a_start) / (double)N; // Step size d(ln a)
+//     double integral_sum = 0.0;
+    
+//     // Function value at the start
+//     double a_start = exp(log_a_start);
+//     double f_start = (1.0 + compute_w_de_full_numerical(pba, a_start));
 
+//     // Midpoints contribution (sum of f(u_i) from i=1 to N-1)
+//     for (int i = 1; i < N; ++i) {
+//         double log_a_i = log_a_start + (double)i * h;
+//         double a_i = exp(log_a_i);
+//         integral_sum += (1.0 + compute_w_de_full_numerical(pba, a_i));
+//     }
+    
+//     // Function value at the end
+//     double a_end = exp(log_a_end);
+//     double f_end = (1.0 + compute_w_de_full_numerical(pba, a_end));
+    
+//     // Trapezoidal formula: h * [ (f_start + f_end) / 2 + sum(f_i) ]
+//     double I_prime = h * (0.5 * (f_start + f_end) + integral_sum);
+    
+//     return I_prime;
+// }
 
+// #define ROMBERG_ORDER 10 // Number of extrapolation columns (e.g., up to O(h^10))
+// #define MAX_STEPS 100    // Initial number of steps for the trapezoidal rule
+
+// /**
+//  * @brief Implements Romberg Integration for -3 * int_{ln(a_start)}^{0} (1+w_fld) d(ln a)
+//  * using a fixed initial number of steps and a fixed extrapolation order.
+//  */
+// static double numerically_integrate_for_fld(struct background *pba, double a_start) {
+    
+//     // Initialize log-scale factors
+//     // if (a_start <= 0.0) a_start = 1e-6; // Robust check
+//     const double log_a_start = log(a_start);
+//     const double log_a_end = 0.0; // ln(1)
+
+//     // Romberg table: R[row][column] = R[m][k]
+//     // R[m] stores the result from 2^m * MAX_STEPS
+//     double R[ROMBERG_ORDER][ROMBERG_ORDER]; 
+//     int N_steps;
+    
+//     // 1. Fill the first column (k=0) with Trapezoidal Rule results (R[m][0])
+//     // The number of steps is 2^m * MAX_STEPS.
+//     for (int m = 0; m < ROMBERG_ORDER; ++m) {
+//         N_steps = MAX_STEPS * (1 << m); // 1 << m is 2^m
+        
+//         // Calculate T_N (R[m][0])
+//         R[m][0] = trapezoidal_uniform(pba, log_a_start, log_a_end, N_steps);
+//     }
+    
+//     // 2. Apply Richardson Extrapolation to fill the rest of the table
+//     // k is the extrapolation order (1 for O(h^4), 2 for O(h^6), etc.)
+//     for (int k = 1; k < ROMBERG_ORDER; ++k) {
+//         // m is the row (level of refinement)
+//         for (int m = k; m < ROMBERG_ORDER; ++m) {
+            
+//             // Factor is 1 / (4^k - 1)
+//             double factor = 1.0 / (k*k*k*k - 1.0);
+            
+//             // R[m][k] = R[m][k-1] + factor * (R[m][k-1] - R[m-1][k-1])
+//             R[m][k] = R[m][k-1] + factor * (R[m][k-1] - R[m-1][k-1]);
+//         }
+//     }
+    
+//     // The best estimate is the last value calculated in the last row
+//     double integral_prime = R[ROMBERG_ORDER - 1][ROMBERG_ORDER - 1];
+    
+//     // The final result is -3.0 * integral_prime
+//     return 3.0 * integral_prime;
+// }
 /**
  * Background quantities at given redshift z.
  *
@@ -1184,11 +1342,6 @@ int background_w_fld(
       function, let's use it! */
   switch (pba->fluid_equation_of_state) {
   case topoDE:
-    //Fotis:TODO-improve this assumption
-    //*dw_over_da_fld = - pba->wa_fld;
-    // double delta_a = 1e-14;
-
-    // *dw_over_da_fld = ((compute_w_de_full_numerical(pba, a+delta_a) - compute_w_de_full_numerical(pba, a))/delta_a);
     *dw_over_da_fld = compute_dw_da(pba, a);
     break;
     //FOTIS: This is for debugging
@@ -1218,7 +1371,6 @@ int background_w_fld(
   switch (pba->fluid_equation_of_state) {
   case topoDE:
     //*integral_fld = 3.*((1.+pba->w0_fld+pba->wa_fld)*log(1./a) + pba->wa_fld*(a-1.));
-    //Fotis:TODO-improve this assumption
      *integral_fld = numerically_integrate_for_fld(pba, a);
      break;
   case CLP:
