@@ -378,7 +378,16 @@ static double compute_w_de_full_numerical(struct background * pba, double a_curr
     double Omega_m0 = pba->Omega0_b + pba->Omega0_cdm;
 
    double a = a_current;
+       double a_crit = 1e-6; 
 
+        if (a_current < a_crit) {
+            // Return the simple, stable, early-time value for your model.
+            // What SHOULD w_de be at early times? 
+            // Is it like matter (0.0)? Or radiation (1.0/3.0)?
+            // Or a constant 'w0'?
+            // Using 1.0/3.0 as an example:
+            return (1.0/3.0);
+        }
    ///////////////////////////////////////////////////////////////////////////////////
    // double term1 = exp(log(-(pow(a,2)*Omega_k0) + Omega_r0)-log(a*(a*Omega_k0+Omega_m0)+Omega_r0));
    double term1_1 = tanh((-(pow(a,2)*Omega_k0)+Omega_r0));
@@ -1025,8 +1034,8 @@ int background_functions(
   rho_tot = 0.;
   p_tot = 0.;
   dp_dloga = 0.;
-  rho_r=0.;
-  rho_m=0.;
+  rho_r = 0.;
+  rho_m = 0.;
 
   class_test(a <= 0.,
              pba->error_message,
@@ -1170,7 +1179,7 @@ int background_functions(
     p_tot += w_fld * pvecback[pba->index_bg_rho_fld];
     dp_dloga += (a*dw_over_da-3*(1+w_fld)*w_fld)*pvecback[pba->index_bg_rho_fld];
     //     if (a < 5e-5) { // Limit printing to very early times
-    //     printf("DEBUG in background_functions: a=%.4e, w_fld=%.4e, rho_fld=%.4e, H=%.4e\n",
+    //     printf("DEBUG in background_functions: a=%.4e, w_fld=%.4e, rho_tot=%.4e, dp_dloga=%.4e\n",
     //            a,
     //            pvecback[pba->index_bg_w_fld],
     //            rho_tot,

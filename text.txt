@@ -1,0 +1,11 @@
+Reading input parameters
+ -> matched budget equations by adjusting Omega_fld = 0.750924
+Running CLASS version v3.3.0
+Computing background
+DEBUG in background_functions: a=1.0000e-05, w_fld=-6.3757e-01, rho_fld=2.9033e+08, H=-3.6687e+08
+
+
+Error running background_init 
+=>background_init(L:1371) :error in background_solve(ppr,pba);
+=>background_solve(L:2453) :error in background_initial_conditions(ppr,pba,pvecback,pvecback_integration,&(loga_ini));
+=>background_initial_conditions(L:2838) :condition (fabs(pvecback[pba->index_bg_Omega_r]-1.) > ppr->tol_initial_Omega_r) is true; Omega_r = 9.682475e-01, not close enough to 1. Decrease a_ini_over_a_today_default in order to start from radiation domination.

@@ -6,6 +6,8 @@
 #include "string.h"
 #include "float.h"
 #include "svnversion.h"
+#include <gsl/gsl_errno.h>
+#include <gsl/gsl_odeiv2.h>
 #include <stdarg.h>
 
 #ifdef _OPENMP

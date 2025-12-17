@@ -12,4 +12,12 @@ We try to implement a custom w_de in class
 3. large variability of the results as a function of the parameter "a_ini_over_a_today_default"
 4. the problem could be related with the fact that w_{DE} = 0 at early times breaks stuff within class
 as discussed at https://github.com/lesgourg/class_public/issues/425
-5. 
+5. another idea (from gemini) is that 
+
+* w(z) that goes to zero at z \sima 100, 200, 300 is OK!
+* w(z) calculates as CPL but with numerical integration and differentiation is OK!
+THUS -> the problem is within compute_w_DE....
+
+
+# interesting stuff 
+https://github.com/lesgourg/class_public/issues/34
